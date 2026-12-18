@@ -1,0 +1,63 @@
+name: Build Redmi Watch 6 NFC RPK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-rpk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Ensure RPK signing certificates exist
+        run: |
+          mkdir -p sign/debug sign/release
+          if [ ! -f sign/private.pem ] || [ ! -f sign/certificate.pem ]; then
+            openssl req -newkey rsa:2048 -nodes -keyout sign/private.pem \
+              -x509 -days 3650 -out sign/certificate.pem \
+              -subj "/C=CZ/ST=Czechia/L=Prague/O=RedmiWatch6Dev/CN=com.redmiwatch6.nfcclicker"
+          fi
+          cp -f sign/private.pem sign/debug/private.pem
+          cp -f sign/certificate.pem sign/debug/certificate.pem
+          cp -f sign/private.pem sign/release/private.pem
+          cp -f sign/certificate.pem sign/release/certificate.pem
+
+      - name: Install dependencies (aiot-toolkit)
+        run: npm install --legacy-peer-deps
+
+      - name: Build Debug RPK
+        run: npm run build
+
+      - name: Build Signed Release RPK
+        run: npm run release
+
+      - name: List generated RPK packages
+        run: ls -lh dist/
+
+      - name: Upload RPK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redmi-watch-6-nfc-clicker-rpk
+          path: dist/*.rpk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (on version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.rpk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
