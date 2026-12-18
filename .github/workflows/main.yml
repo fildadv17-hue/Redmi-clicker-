@@ -16,12 +16,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Locate project directory (even inside subfolder or ZIP)
+        id: locate
+        run: |
+          for z in *.zip; do
+            if [ -f "$z" ]; then
+              echo "Unpacking $z..."
+              unzip -oq "$z"
+            fi
+          done
+          PKG_FILE=$(find . -maxdepth 3 -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$PKG_FILE" ]; then
+            echo "::error::Soubor package.json v repozitáři vůbec není! Nahraj prosím soubory ze ZIPu do záložky Code."
+            ls -la
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PKG_FILE")
+          echo "Found project in: $PROJECT_DIR"
+          echo "dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
       - name: Ensure RPK signing certificates exist
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: |
           mkdir -p sign/debug sign/release
           if [ ! -f sign/private.pem ] || [ ! -f sign/certificate.pem ]; then
@@ -35,29 +55,25 @@ jobs:
           cp -f sign/certificate.pem sign/release/certificate.pem
 
       - name: Install dependencies (aiot-toolkit)
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: npm install --legacy-peer-deps
 
       - name: Build Debug RPK
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: npm run build
 
       - name: Build Signed Release RPK
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: npm run release
 
       - name: List generated RPK packages
+        working-directory: ${{ steps.locate.outputs.dir }}
         run: ls -lh dist/
 
       - name: Upload RPK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: redmi-watch-6-nfc-clicker-rpk
-          path: dist/*.rpk
+          path: ${{ steps.locate.outputs.dir }}/dist/*.rpk
           if-no-files-found: error
-
-      - name: Publish GitHub Release (on version tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/*.rpk
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           
